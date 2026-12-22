@@ -1,0 +1,27 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: shop-alerts
+  namespace: monitoring
+spec:
+  groups:
+    - name: shop
+      rules:
+        - alert: ShopDown
+          expr: kube_deployment_status_replicas_available{namespace="shop",deployment="shop"} < 1
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: "Ứng dụng shop không có Pod nào sẵn sàng"
+        - alert: ShopPodRestarting
+          expr: increase(kube_pod_container_status_restarts_total{namespace="shop"}[10m]) > 2
+          for: 1m
+          labels: { severity: warning }
+          annotations:
+            summary: "Pod trong namespace shop restart liên tục"
+        - alert: ShopImagePullFailure
+          expr: kube_pod_container_status_waiting_reason{namespace="shop",reason=~"ImagePullBackOff|ErrImagePull"} > 0
+          for: 1m
+          labels: { severity: warning }
+          annotations:
+            summary: "Pod trong namespace shop không kéo được image"

@@ -1,0 +1,77 @@
+{{- if .Values.observability.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: shop-metrics
+  labels:
+    app.kubernetes.io/name: shop-metrics
+spec:
+  type: ClusterIP
+  selector:
+    app: shop
+  ports:
+    - name: management
+      port: {{ .Values.observability.port }}
+      targetPort: management
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: shop
+  labels:
+    release: {{ .Values.observability.release | quote }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: shop-metrics
+  endpoints:
+    - port: management
+      path: /actuator/prometheus
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: shop
+  labels:
+    release: {{ .Values.observability.release | quote }}
+spec:
+  groups:
+    - name: shop.{{ .Release.Namespace }}
+      rules:
+        - alert: ShopMetricsDown
+          expr: (sum(up{namespace="{{ .Release.Namespace }}",service="shop-metrics"}) or vector(0)) == 0
+          for: {{ .Values.observability.alertAfter }}
+          labels:
+            severity: warning
+            namespace: {{ .Release.Namespace }}
+          annotations:
+            summary: No shop metrics target is responding
+        - alert: ShopReplicasUnavailable
+          expr: kube_deployment_status_replicas_available{namespace="{{ .Release.Namespace }}",deployment="shop"} < {{ .Values.app.replicas }}
+          for: {{ .Values.observability.alertAfter }}
+          labels:
+            severity: warning
+          annotations:
+            summary: Fewer than {{ .Values.app.replicas }} shop replicas available
+        - alert: ShopHigh5xxRate
+          expr: |
+            sum(rate(http_server_requests_seconds_count{namespace="{{ .Release.Namespace }}",service="shop-metrics",uri!~"/actuator/.*",status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{namespace="{{ .Release.Namespace }}",service="shop-metrics",uri!~"/actuator/.*"}[5m])) > 0.05
+          for: {{ .Values.observability.alertAfter }}
+          labels:
+            severity: critical
+            namespace: {{ .Release.Namespace }}
+          annotations:
+            summary: More than 5% of shop requests return HTTP 5xx
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: shop-dashboard
+  labels:
+    grafana_dashboard: "1"
+data:
+  shop-{{ .Release.Namespace }}.json: |-
+    {{- .Files.Get "files/dashboard.json" | replace "__NAMESPACE__" .Release.Namespace | nindent 4 }}
+{{- end }}

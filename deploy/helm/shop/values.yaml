@@ -1,9 +1,16 @@
 image:
   repository: ghcr.io/dang170806/shop-devsecops
-  tag: v0.0.5
-  pullPolicy: IfNotPresent
+  tag: v0.0.6
+  pullPolicy: Always
 
 secretName: shop-secrets
+
+# Enable only with an Actuator-capable image and the monitoring CRDs installed.
+observability:
+  enabled: true
+  port: 9096
+  release: monitoring
+  alertAfter: 1m
 
 app:
   replicas: 2

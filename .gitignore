@@ -171,6 +171,22 @@ $RECYCLE.BIN/
 !.env.example
 
 target/
+/shop-devsecops/
+*.aux
+*.log
+*.out
+*.toc
+*.xdv
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.bbl
+*.blg
+*.lof
+*.lot
+*.run.xml
+*.bcf
+report.pdf
 .idea/
 *.iml
 # End of https://www.toptal.com/developers/gitignore/api/windows,intellij,javaartifacts/

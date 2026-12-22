@@ -79,7 +79,7 @@ public class ProductRepository {
     public PaginationResult<ProductInfo> queryProducts(int page, int maxResult, int maxNavigationPage, String likeName) {
 
         // MAIN QUERY
-        String sql = "Select new " + ProductInfo.class.getName() + "(p.id, p.name, p.price, p.street, p.ward, p.district) from " + BuildingEntity.class.getName() + " p ";
+        String sql = "Select new " + ProductInfo.class.getName() + "(p.id, p.name, p.rentPrice, p.street, p.ward, p.district) from " + BuildingEntity.class.getName() + " p ";
 
         // COUNT QUERY
         String countSql = "Select count(p) from " + BuildingEntity.class.getName() + " p ";

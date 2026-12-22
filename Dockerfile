@@ -4,5 +4,5 @@ WORKDIR /app
 RUN addgroup -S app && adduser -S app -G app
 COPY --chown=app:app target/app.jar /app/app.jar
 USER app
-EXPOSE 9095
+EXPOSE 9095 9096
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-jar", "/app/app.jar"]

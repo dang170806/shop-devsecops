@@ -25,6 +25,7 @@ public abstract class IntegrationTestBase {
 
     @DynamicPropertySource
     static void overrideProps(DynamicPropertyRegistry registry) {
+        registry.add("management.server.port", () -> 0);
         registry.add("spring.datasource.url", mysql::getJdbcUrl);
         registry.add("spring.datasource.username", mysql::getUsername);
         registry.add("spring.datasource.password", mysql::getPassword);

@@ -221,13 +221,17 @@ Kube-bench audit từ node control-plane phù hợp với cụm kind một node.
 
 ## Nhiệm vụ 5: giám sát và diễn tập sự cố
 
-Stack Prometheus/Grafana được quản lý bằng Argo CD riêng, dùng chart `kube-prometheus-stack` đã ghim phiên bản. Thứ tự triển khai:
+Stack Prometheus/Grafana được quản lý bằng Argo CD riêng, dùng chart `kube-prometheus-stack` 93.2.2. Bản này được pin trong `deploy/argocd/monitoring-application.yaml`. Nó bật Prometheus, Grafana và kube-state-metrics; tắt scrape các endpoint control-plane/node không được kind phơi ra. Các scrape kubelet/cAdvisor và metrics đối tượng Kubernetes do kubelet/kube-state-metrics cấp. Trên máy có ít tài nguyên, giữ retention ngắn và RAM Prometheus 512 MiB; nếu Pod bị `OOMKilled`, tăng giới hạn trước khi diễn tập. Chart tham chiếu Secret `monitoring-grafana` tạo bằng mật khẩu ngẫu nhiên; không bật admin mặc định hoặc commit password.
+
+Thứ tự triển khai:
 
 1. Tạo Application giám sát: `kubectl apply -f deploy/argocd/monitoring-application.yaml`.
-2. Chờ Prometheus, Grafana và các CRD `ServiceMonitor`/`PrometheusRule` sẵn sàng.
-3. Đổi `observability.enabled` thành `true` trong `deploy/helm/shop/values.yaml`, commit/push để Argo CD đồng bộ service metrics, dashboard và cảnh báo của ứng dụng.
+   Trước đó tạo Secret cục bộ; lệnh không in password ra terminal, nhưng password vẫn có trong shell history nên chỉ chạy trên máy tin cậy:
+   `kubectl create namespace monitoring` (bỏ qua nếu namespace đã tồn tại), rồi `kubectl create secret generic monitoring-grafana -n monitoring --from-literal=admin-user=admin --from-literal="admin-password=$([guid]::NewGuid().ToString('N'))"`.
+2. Chờ Application giám sát `Synced/Healthy`, các Pod Ready và CRD `ServiceMonitor`/`PrometheusRule` sẵn sàng. Cluster kind local phải chạy trước; đây là hai dịch vụ bổ sung, nên không nên coi thiết lập này là cấu hình production.
+3. Đặt `observability.enabled: true` trong `deploy/helm/shop/values.yaml`. Argo CD chỉ đọc Git remote: phải commit/push lên nhánh `main` (và cập nhật/push image đã build nếu có đổi mã) để cụm được quản lý bởi Application `shop` thấy cấu hình mới. Mã cục bộ chưa push chưa được triển khai. Đặt `app.replicas: 2` trước demo nếu rule `ShopReplicasUnavailable` được cấu hình so với hai replica; thay đổi giá trị này cũng phải được push.
 
-Actuator xuất `/actuator/prometheus` trên cổng quản trị `9096`. Cổng này có Service `ClusterIP` riêng và chỉ mở endpoint health/metrics ở chế độ read-only. Kubernetes dùng health endpoint cho startup, liveness và readiness probe. Prometheus theo dõi request rate, tỷ lệ HTTP 5xx, độ trễ p95, JVM heap, số replica sẵn sàng và mức dùng bộ nhớ container.
+Source cấu hình Actuator xuất `/actuator/prometheus` trên cổng quản trị `9096`. Image hiện có `v0.0.5` trên GHCR được build trước thay đổi này và chỉ expose cổng `9095`; vì vậy không bật flag với image đó: probe management sẽ fail và Prometheus không có metrics app. Trước tiên build, chạy test/quét và phát hành một tag mới có Actuator; cập nhật `image.tag`, rồi mới bật `observability.enabled`. Cổng management có Service `ClusterIP` riêng và chỉ mở endpoint health/metrics read-only; không công bố ra host. Sau khi dùng image mới, thử health/readiness và scrape target trước khi diễn tập. Khi demo local bằng tag image tái sử dụng, đặt `image.pullPolicy: Always` để kind không chạy lại image cũ đã cache.
 
 Mở Grafana trong máy local:
 
@@ -246,15 +250,16 @@ Dashboard **Shop application overview** được nạp từ ConfigMap trong Helm
 
 ### Diễn tập lỗi và postmortem
 
-Diễn tập trên local bằng cách scale ứng dụng về 0. Thao tác này gây gián đoạn ngắn; Argo CD đã bật self-heal nên sẽ đưa replicas trở lại giá trị Git.
+Diễn tập GitOps trên local bằng cách scale ứng dụng về 0. Chỉ có thể nói Argo CD tự heal nếu Application `shop` thực sự quản lý deployment và trạng thái sync đã xác nhận; cài monitoring riêng không tạo quyền quản lý đó.
 
 ```powershell
+# Chỉ chạy sau khi target Prometheus UP, app có đủ replica và shop Synced/Healthy.
 kubectl scale deployment/shop -n shop --replicas=0
-kubectl get pods -n shop -w
-kubectl get applications -n argocd shop -w
+kubectl get deploy,pods -n shop -w
+kubectl get applications.argoproj.io shop -n argocd -w
 ```
 
-Theo dõi cảnh báo `ShopReplicasUnavailable` trong Grafana/Alertmanager, ghi thời điểm phát hiện và thời điểm app phục hồi, sau đó xác nhận Argo CD trở lại `Synced` và đủ replicas. Ghi kết quả vào [`docs/incident-postmortem-template.md`](docs/incident-postmortem-template.md); dùng số liệu quan sát được, không điền số giả định.
+Theo dõi cảnh báo `ShopReplicasUnavailable` trong Grafana/Alertmanager, ghi thời điểm phát hiện và thời điểm app phục hồi. Ghi kết quả thực tế vào [`docs/incident-postmortem.md`](docs/incident-postmortem.md). Bản ghi hiện có là kiểm thử alert và rollout thủ công; chưa có self-heal.
 
 ## Quy trình phát hành
 
@@ -308,7 +313,7 @@ docker pull ghcr.io/dang170806/shop-devsecops:v0.0.1
 │   ├── helm/shop/                       # app, health probes, ServiceMonitor, alert rules, dashboard
 │   └── k8s-plain/                       # manifests và Job kube-bench
 ├── tools/                               # chạy CIS audit và ghép báo cáo
-├── docs/                                # mẫu postmortem
+├── docs/                                # postmortem và báo cáo CIS
 ├── Dockerfile
 ├── compose.yaml                        # ứng dụng + MySQL
 ├── backupdb.sql                        # dữ liệu khởi tạo
@@ -323,8 +328,8 @@ docker pull ghcr.io/dang170806/shop-devsecops:v0.0.1
 - [x] **Nhiệm vụ 1:** ứng dụng và Docker (Dockerfile, Compose, xử lý secret bị lộ)
 - [x] **Nhiệm vụ 2:** CI pipeline, test, Hadolint, Trivy, security gate, phát hành image lên `ghcr.io`
 - [x] **Nhiệm vụ 3:** triển khai Kubernetes local bằng Helm và đồng bộ GitOps qua Argo CD
-- [ ] **Nhiệm vụ 4:** chạy kube-bench trên node local, lưu JSON, ghép báo cáo với Trivy, áp dụng policy pass/fail và ghi nhận việc khắc phục/review
-- [ ] **Nhiệm vụ 5:** triển khai kube-prometheus-stack qua Argo CD, thu metrics ứng dụng và cluster, tạo dashboard/cảnh báo, diễn tập lỗi và hoàn thiện postmortem có số liệu thực tế
+- [x] **Nhiệm vụ 4:** chạy kube-bench trên node local, lưu JSON, ghép báo cáo với Trivy, áp dụng policy pass/fail và ghi nhận việc khắc phục/review
+- [x] **Nhiệm vụ 5 (cấu hình và xác minh local):** kube-prometheus-stack, dashboard, metrics và alert được kiểm tra; postmortem ghi rõ chưa có bằng chứng Argo CD self-heal. Cần push image/manifest mới và đăng ký Application `shop` để hoàn tất demo GitOps end-to-end.
 
 ## Xử lý sự cố thường gặp
 

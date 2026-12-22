@@ -3,7 +3,7 @@
 .gitignore
 
 # Maven build outputs
-target/
+target/*
 !target/app.jar
 pom.xml.tag
 pom.xml.releaseBackup
